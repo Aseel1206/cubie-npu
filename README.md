@@ -58,6 +58,22 @@ cubie-npu chat                           # SmolLM2 chat in the terminal
 
 The files live in my per-model repos (conversion details are in each README), so those repos are the source of truth. `CUBIE_NPU_OFFLINE=1` stops it from using the network; `CUBIE_NPU_CACHE` moves the cache. Your own `.nb` files still work with `Model("x.nb")` as before.
 
+### Ways to use it
+
+The same install gives you several levels. Pick the highest one that does what you need.
+
+| I want to... | Use |
+|---|---|
+| run a ready-made model on a picture | `pipeline("image-classification")("cat.jpg")`, or by model name: `pipeline("deit-tiny")` |
+| the slower, more accurate build | `pipeline("deit-tiny", variant="int16")` |
+| run many images | create the pipeline once, then call it in a loop: `clf = pipeline("deit-tiny"); [clf(f) for f in files]` (loading is the slow part; `with pipeline(...) as p:` releases the NPU at the end) |
+| only download the model, do my own pre/post-processing | `paths = hub.pull("deit-tiny"); m = Model(paths["nb"])` (`from cubie_npu import hub, Model`) |
+| use the pipeline's pre/post-processing with my own compiled network | `pipeline("image-classification", nb="my.nb")`, or `pipeline("hand-landmarks", nb={"palm": "p.nb", "landmark": "l.nb"})`. It must have the same input/output layout as the built-in one |
+| run any `.nb` | `Model("my_model.nb")` with NumPy arrays in and out |
+| not write Python | `cubie-npu run classify cat.jpg`, `cubie-npu pull NAME`, `cubie-npu chat` |
+
+Images can be a path, an `http(s)` URL, bytes, a NumPy array (RGB, so use `frame[..., ::-1]` for OpenCV frames) or a PIL image.
+
 ## What you need first
 
 cubie-npu does not ship any vendor files, because I can't. It needs the Allwinner VIPLite header `vip_lite.h` and the two libraries `libNBGlinker.so` and `libVIPhal.so`. **Check what you already have first**: it looks in the environment variables below, an `awnpu_model_zoo*` folder in your home directory (the files are in `common/npuruntime`), `~/awnn_inference` (Radxa's wrapper, which was on my board), then `/usr/include` + `/usr/lib`. `cubie-npu doctor` tells you what it found.

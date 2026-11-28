@@ -164,3 +164,33 @@ def test_cli_models(capsys):
     assert cli.main(["models"]) == 0
     out = capsys.readouterr().out
     assert "mediapipe-hands" in out and "smollm2-135m" in out
+
+
+def test_pull_skip_does_not_download_that_role(server, cache, monkeypatch):
+    root, url = server
+    (root / "config.json").write_text("{}")                       # a.nb / b.nb are NOT served: downloading them would fail
+    monkeypatch.setattr(hub, "registry", lambda: _reg(url, b"x"))
+    p = hub.pull("toy", progress=False, skip={"nb"})
+    assert "nb" not in p and "config.json" in p
+
+
+def test_pipeline_with_own_nb(server, cache, monkeypatch, tmp_path):
+    root, url = server
+    (root / "config.json").write_text(json.dumps({"id2label": {str(i): "c%d" % i for i in range(1000)}}))
+    monkeypatch.setattr(hub, "registry", lambda: _reg(url, b"x"))
+    mine = tmp_path / "mine.nb"; mine.write_bytes(b"nb")
+    loaded = []
+    monkeypatch.setattr(pipelines, "Model", lambda path: loaded.append(path) or Fake(lambda x: [np.zeros(1000, np.float32)]))
+    p = cubie_npu.pipeline("image-classification", model="toy", nb=str(mine), progress=False)
+    assert loaded == [str(mine)] and p.labels["3"] == "c3"
+    with pytest.raises(FileNotFoundError):
+        cubie_npu.pipeline("image-classification", model="toy", nb=str(tmp_path / "nope.nb"), progress=False)
+    with pytest.raises(ValueError, match="unknown network"):
+        cubie_npu.pipeline("image-classification", model="toy", nb={"palm": str(mine)}, progress=False)
+
+
+def test_multi_network_pipeline_needs_dict(tmp_path):
+    f = tmp_path / "a.nb"; f.write_bytes(b"x")
+    with pytest.raises(ValueError, match="several networks"):
+        pipelines._own_files(str(f), {"palm": "p.nb", "landmark": "l.nb"})
+    assert pipelines._own_files({"landmark": str(f)}, {"palm": "p.nb", "landmark": "l.nb"}) == {"landmark": str(f)}

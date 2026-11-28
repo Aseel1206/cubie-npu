@@ -65,15 +65,16 @@ def _download(url, dest, sha256, size, show):
             os.remove(tmp)
 
 
-def pull(name, variant=None, progress=None, force=False):
+def pull(name, variant=None, progress=None, force=False, skip=()):
     """Make sure every file of `name` (for the chosen variant) is in the cache; return {role or filename: local path}.
 
-    variant: 'int8' (fast, default where it works) or 'int16' (more accurate, slower); see list_models()."""
+    variant: 'int8' (fast, default where it works) or 'int16' (more accurate, slower); see list_models().
+    skip: roles (e.g. 'nb') you supply yourself, so their files are not downloaded."""
     name, e = resolve(name)
     variant = variant or e["default"]
     if variant not in e["variants"]:
         raise KeyError("%s has variants %s, not %r" % (name, sorted(e["variants"]), variant))
-    roles = e["variants"][variant]; wanted = set(roles.values())
+    roles = {r: f for r, f in e["variants"][variant].items() if r not in skip}; wanted = set(roles.values())
     every_nb = {v for r in e["variants"].values() for v in r.values()}
     show = sys.stderr.isatty() if progress is None else progress
     paths = {}

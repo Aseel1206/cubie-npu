@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cubie-npu"
-version = "0.2.0"
+version = "0.2.1"
 description = "Python bindings to run Allwinner A733 (VIPLite) .nb models on the Radxa Cubie A7A NPU"
 readme = "README.md"
 license = { text = "MIT" }

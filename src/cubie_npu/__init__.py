@@ -13,5 +13,5 @@ from .model import Model, TensorInfo, driver_version
 from . import hub
 from .pipelines import pipeline
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = ["Model", "TensorInfo", "NPUError", "find_sdk", "build_shim", "driver_version", "pipeline", "hub", "__version__"]

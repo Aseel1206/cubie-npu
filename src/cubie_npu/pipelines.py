@@ -21,13 +21,35 @@ TASKS = {"image-classification": "deit-tiny", "depth-estimation": "depth-anythin
          "face-detection": "blazeface", "text-generation": "smollm2-135m"}
 
 
+def _own_files(nb, roles):
+    """nb: None, a path (networks with one .nb) or {role: path} (e.g. {'palm': ..., 'landmark': ...}) -> {role: path}"""
+    if nb is None:
+        return {}
+    if not isinstance(nb, dict):
+        if len(roles) != 1:
+            raise ValueError("this pipeline uses several networks %s: pass nb={role: path}" % sorted(roles))
+        nb = {next(iter(roles)): nb}
+    bad = set(nb) - set(roles)
+    if bad:
+        raise ValueError("unknown network(s) %s, this pipeline has %s" % (sorted(bad), sorted(roles)))
+    out = {}
+    for r, path in nb.items():
+        path = os.fspath(path)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        out[r] = path
+    return out
+
+
 class Pipeline:
     task = None
 
-    def __init__(self, model, variant=None, progress=None):
+    def __init__(self, model, variant=None, progress=None, nb=None):
         self.name, self.entry = hub.resolve(model)
         self.variant = variant or self.entry["default"]
-        self.files = hub.pull(self.name, self.variant, progress=progress)
+        mine = _own_files(nb, self.entry["variants"][self.variant])
+        self.files = hub.pull(self.name, self.variant, progress=progress, skip=set(mine))
+        self.files.update(mine)
 
     def close(self):
         for v in vars(self).values():
@@ -47,8 +69,8 @@ class Pipeline:
 class ImageClassification(Pipeline):
     task = "image-classification"
 
-    def __init__(self, model="deit-tiny", variant=None, progress=None):
-        super().__init__(model, variant, progress)
+    def __init__(self, model="deit-tiny", variant=None, progress=None, nb=None):
+        super().__init__(model, variant, progress, nb)
         self.model = Model(self.files["nb"])
         self.labels = json.load(open(self.files["config.json"]))["id2label"]
 
@@ -66,8 +88,8 @@ class DepthEstimation(Pipeline):
     task = "depth-estimation"
     SIZE = (336, 252)                                   # width, height of the compiled network
 
-    def __init__(self, model="depth-anything-v2-small", variant=None, progress=None):
-        super().__init__(model, variant, progress)
+    def __init__(self, model="depth-anything-v2-small", variant=None, progress=None, nb=None):
+        super().__init__(model, variant, progress, nb)
         self.model = Model(self.files["nb"])
 
     def __call__(self, image):
@@ -85,8 +107,8 @@ class DepthEstimation(Pipeline):
 class FaceDetection(Pipeline):
     task = "face-detection"
 
-    def __init__(self, model="blazeface", variant=None, progress=None):
-        super().__init__(model, variant, progress)
+    def __init__(self, model="blazeface", variant=None, progress=None, nb=None):
+        super().__init__(model, variant, progress, nb)
         self.model = Model(self.files["nb"])
 
     def __call__(self, image, threshold=0.5):
@@ -105,8 +127,8 @@ class FaceDetection(Pipeline):
 class HandLandmarks(Pipeline):
     task = "hand-landmarks"
 
-    def __init__(self, model="mediapipe-hands", variant=None, progress=None):
-        super().__init__(model, variant, progress)
+    def __init__(self, model="mediapipe-hands", variant=None, progress=None, nb=None):
+        super().__init__(model, variant, progress, nb)
         self.palm, self.landmark = Model(self.files["palm"]), Model(self.files["landmark"])
 
     def __call__(self, image, threshold=0.5):
@@ -130,8 +152,8 @@ class TextGeneration(Pipeline):
     task = "text-generation"
     EOS = 2
 
-    def __init__(self, model="smollm2-135m", variant=None, progress=None):
-        super().__init__(model, variant, progress)
+    def __init__(self, model="smollm2-135m", variant=None, progress=None, nb=None):
+        super().__init__(model, variant, progress, nb)
         try:
             from tokenizers import Tokenizer
         except ImportError:
@@ -208,7 +230,10 @@ class TextGeneration(Pipeline):
 _CLASSES = {c.task: c for c in (ImageClassification, DepthEstimation, FaceDetection, HandLandmarks, TextGeneration)}
 
 
-def pipeline(task_or_model, model=None, variant=None, progress=None):
-    """pipeline('image-classification') or pipeline('mediapipe-hands') or pipeline('depth-estimation', variant='int16')."""
+def pipeline(task_or_model, model=None, variant=None, progress=None, nb=None):
+    """pipeline('image-classification') or pipeline('mediapipe-hands') or pipeline('depth-estimation', variant='int16').
+
+    nb: use your own compiled network instead of the downloaded one, with the same input/output layout as the built-in model:
+    a path for single-network tasks, or {'palm': path, 'landmark': path} for hand-landmarks. Label/tokenizer files are still downloaded."""
     name, entry = hub.resolve(model or TASKS.get(task_or_model, task_or_model))
-    return _CLASSES[entry["task"]](name, variant, progress)
+    return _CLASSES[entry["task"]](name, variant, progress, nb)
